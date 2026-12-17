@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DriveAI VIC</title>
+<style>
+body{margin:0 auto;max-width:1000px;padding:16px;background:#070b14;color:#e8edf5;font:15px/1.5 Inter,system-ui,sans-serif;color-scheme:dark}
+h1{margin:0}.g{color:#34d399}.m{color:#8793a8}
+button,input,select{font:inherit;color:#e8edf5;background:#1d2637;border:1px solid #303b50;border-radius:12px;padding:10px 14px;margin:4px}
+button{cursor:pointer;font-weight:600}.go{background:#10b981;color:#04140f}
+.card{background:#0f1526;border:1px solid #232e48;border-radius:20px;padding:20px;margin:14px 0}
+</style></head><body>
+<h1>DriveAI <span class="g">VIC</span></h1><div class="m">Yarra Glen / Yarra Valley VIC</div>
+<nav><button data-tab="shop">Showroom</button><button data-tab="ask">Enquiry &amp; Trade-In</button><button data-tab="own">Owner Approval</button></nav>
+<p id="msg" class="g" role="status"></p><main id="main">Loading…</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient('https://bwwtqqpklvijuhgwrdcu.supabase.co','sb_publishable_ROr3ii0TAjdUeZoPDxzF3g_qbxDQfuN');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const $=n=>'$'+Number(n).toLocaleString('en-AU');
+const field=(n,p,t='text',req=true)=>`<input name="${n}" placeholder="${p}" type="${t}" ${t==='number'?'min="0"':''} ${req?'required':''}>`;
+let pick='';
+async function show(tab){let h='';
+if(tab==='shop'){const{data,error}=await db.from('public_stock').select('*').order('stock_no');
+h=error?'Could not load cars: '+esc(error.message):data.length?data.map(c=>{const n=esc(`${c.year} ${c.make} ${c.model} ${c.variant}`);return `<div class="card"><b class="g">${n}</b><div class="m">${c.odometer_km.toLocaleString()} km</div><h2>${$(c.advertised_drive_away_aud)}</h2><button class="go" data-car="${n}">Enquire</button></div>`}).join(''):'<p>No cars listed yet.</p>'}
+if(tab==='ask')h=`<form class="card" id="ask"><h2>Enquiry</h2>${field('p_name','Your name')}${field('p_phone','Mobile','tel')}<input name="p_vehicle" placeholder="Car you want" value="${esc(pick)}" required>${field('p_offer','Your offer $ (optional)','number',false)}<h3>Trade-in (optional)</h3>${field('p_rego','Rego','text',false)}${field('p_odo','Odometer km','number',false)}${field('p_owing','Finance owing $','number',false)}<p class="m">We use these details only to respond to your enquiry. Trade-in values depend on inspection and a PPSR check.</p><button class="go">Send</button></form>`;
+if(tab==='own'){const{data:{session}}=await db.auth.getSession();
+if(!session)h=`<form class="card" id="login"><h2>Owner login</h2>${field('email','Email','email')}${field('password','Password','password')}<button class="go">Log in</button></form>`;
+else{const{data,error}=await db.from('leads').select('*,trade_ins(*)').order('created_at',{ascending:false}).limit(50);
+h=`<h2>Owner Approval Queue</h2><button id="out">Log out</button>`+(error?esc(error.message):data.map(l=>`<div class="card"><span class="m">${esc(l.status)}</span><h3>${esc(l.full_name)} • ${esc(l.phone)}</h3><b class="g">${esc(l.vehicle_interest)}</b><div>${esc(l.notes)}</div>${l.trade_ins.map(t=>`<div>Trade-in ${esc(t.rego)}, ${t.stated_odometer_km} km, owing ${$(t.est_payout_aud)}, PPSR ${esc(t.ppsr_status)}</div>`).join('')}<button class="go" data-id="${l.id}" data-s="APPROVED" data-trade="${l.trade_ins.length}">Approve</button><button data-id="${l.id}" data-s="LOST">Reject</button></div>`).join(''))+
+`<form class="card" id="car"><h3>Add a car</h3>${field('stock_no','Stock no')}${field('year','Year','number')}${field('make','Make')}${field('model','Model')}${field('variant','Variant')}${field('odometer_km','Odometer km','number')}${field('buy_price_aud','Buy price $','number')}${field('advertised_drive_away_aud','Drive-away price $','number')}<button class="go">Add car</button></form>`}}
+main.innerHTML=h}
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;msg.textContent='';
+if(d.tab)show(d.tab);else if(d.car){pick=d.car;show('ask')}else if(b.id==='out'){await db.auth.signOut();show('own')}
+else if(d.id){if(d.s==='APPROVED'&&+d.trade&&!confirm('Have you checked PPSR and any finance payout?'))return;
+const{error}=await db.from('leads').update({status:d.s}).eq('id',d.id);await show('own');msg.textContent=error?error.message:'Saved.'}});
+document.addEventListener('submit',async e=>{e.preventDefault();const id=e.target.id,f=Object.fromEntries(new FormData(e.target));
+for(const k in f)if(f[k]==='')delete f[k];
+const btn=e.target.querySelector('button');btn.disabled=true;
+const{error}=id==='ask'?await db.rpc('submit_enquiry',f):id==='login'?await db.auth.signInWithPassword(f):await db.from('vehicles').insert(f);
+btn.disabled=false;if(error){msg.textContent=error.message;return}
+if(id==='ask'){pick='';e.target.reset();msg.textContent='Thank you. We’ll be in touch soon.'}else{await show('own');msg.textContent='Done.'}});
+show('shop');
+</script></body></html>
